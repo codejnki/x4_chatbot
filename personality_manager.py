@@ -1,87 +1,80 @@
 # personality_manager.py
-# Handles loading and combining OS instructions, long-term memory, and a dynamic AI personality.
+# Loads and combines all context files into a single system prompt.
 
 import os
 import json
+import time
+from logging import Logger
+from config import *
 
-# To avoid defining the memory directory path in two places,
-# we import it from the module that already has it.
-from os_interface import MEMORY_DIR
-
-# Constants for file locations
-PERSONALITY_DIR = "personalities"
-OS_INSTRUCTIONS_FILE = "os_instructions.txt"
-
-def _load_memory_context() -> str:
-    """
-    Scans the memory directory, loads all .json files, and formats them into a single string.
-    This string is injected into the system prompt to give the AI long-term memory.
-    """
-    memory_context_parts = []
-    
-    # Check if the memory directory exists. If not, there's no memory to load.
-    if not os.path.exists(MEMORY_DIR):
-        return ""
-
-    # Loop through each file in the memory directory
-    for filename in os.listdir(MEMORY_DIR):
-        if filename.endswith(".json"):
-            file_path = os.path.join(MEMORY_DIR, filename)
-            try:
-                with open(file_path, 'r', encoding='utf-8') as f:
-                    data = json.load(f)
-                    # Pretty-print the JSON data with indentation for readability
-                    formatted_json = json.dumps(data, indent=4)
-                    # Create a distinct block for each memory file
-                    memory_context_parts.append(f"//-- MEMORY FILE: {filename} --//\n{formatted_json}")
-            except json.JSONDecodeError:
-                print(f"HOS Warning: Could not decode JSON from memory file '{filename}'. Skipping.")
-            except Exception as e:
-                print(f"HOS Warning: Could not read memory file '{filename}'. Error: {e}. Skipping.")
-    
-    if not memory_context_parts:
-        return ""
-
-    # Join all the memory parts into a single string block
-    full_memory_context = "\n\n".join(memory_context_parts)
-    return (
-        f"// LONG-TERM MEMORY STATE //\n\n"
-        f"{full_memory_context}\n\n"
-        f"----------------------------------"
-    )
-
-def construct_system_prompt(personality_name: str) -> str:
-    """
-    Constructs the full system prompt by combining OS instructions, loaded memory,
-    and a specific personality file.
-    """
+def _get_active_jobs(logger: Logger) -> str:
+    """Loads and formats the list of scheduled jobs."""
+    if not os.path.exists(SCHEDULER_JOBS_FILE):
+        return "// ACTIVE SCHEDULED JOBS //\n\nNo jobs are currently scheduled."
     try:
-        # Step 1: Load the universal OS instructions
+        with open(SCHEDULER_JOBS_FILE, 'r', encoding='utf-8') as f:
+            jobs = json.load(f)
+        if not jobs:
+            return "// ACTIVE SCHEDULED JOBS //\n\nNo jobs are currently scheduled."
+        
+        for job in jobs:
+            if job.get('type') == 'TIMER':
+                created_at = job.get('created_at', 0)
+                duration = job.get('duration_seconds', 0)
+                expires_at = created_at + duration
+                time_left = max(0, expires_at - time.time())
+                job['status'] = f"Ready in {int(time_left // 60)} minutes" if time_left > 0 else "Ready Now"
+
+        return f"// ACTIVE SCHEDULED JOBS //\n\n{json.dumps(jobs, indent=4)}"
+    except (IOError, json.JSONDecodeError) as e:
+        logger.error(f"Error loading scheduler jobs: {e}")
+        return f"// ACTIVE SCHEDULED JOBS //\n\nError loading jobs."
+
+def _get_memory_index(logger: Logger) -> str:
+    """Loads the memory index from its JSON file."""
+    if not os.path.exists(MEMORY_INDEX_FILE):
+        return "// LONG-TERM MEMORY STATE //\n\nMemory Index is empty."
+    try:
+        with open(MEMORY_INDEX_FILE, 'r', encoding='utf-8') as f:
+            index_data = json.load(f)
+        if not index_data:
+            return "// LONG-TERM MEMORY STATE //\n\nMemory Index is empty."
+        return f"// LONG-TERM MEMORY STATE //\n\n{json.dumps(index_data, indent=4)}"
+    except (IOError, json.JSONDecodeError) as e:
+        logger.error(f"Error loading memory index: {e}")
+        return f"// LONG-TERM MEMORY STATE //\n\nError loading Memory Index."
+
+def construct_system_prompt(personality_name: str, logger: Logger) -> str:
+    """Constructs the full system prompt for the AI."""
+    try:
         with open(OS_INSTRUCTIONS_FILE, 'r', encoding='utf-8') as f:
             os_instructions = f.read()
     except FileNotFoundError:
-        print(f"HOS Critical Error: The core instruction file '{OS_INSTRUCTIONS_FILE}' was not found.")
+        logger.critical(f"'{OS_INSTRUCTIONS_FILE}' not found. Cannot construct prompt.")
         raise
 
     try:
-        # Step 2: Load the specific personality file
+        with open(AI_USER_GUIDE_FILE, 'r', encoding='utf-8') as f:
+            ai_user_guide = f.read()
+    except FileNotFoundError:
+        logger.critical(f"'{AI_USER_GUIDE_FILE}' not found. Cannot construct prompt.")
+        raise
+    
+    try:
         personality_path = os.path.join(PERSONALITY_DIR, f"{personality_name}.txt")
         with open(personality_path, 'r', encoding='utf-8') as f:
             personality_prompt = f.read()
     except FileNotFoundError:
-        print(f"HOS Error: Personality file for '{personality_name}' not found at '{personality_path}'.")
+        logger.error(f"Personality file for '{personality_name}' not found.")
         raise
 
-    # Step 3: Load the long-term memory context
-    memory_context = _load_memory_context()
+    memory_index = _get_memory_index(logger)
+    active_jobs = _get_active_jobs(logger)
 
-    # Step 4: Combine everything into a single, comprehensive prompt
-    full_prompt = (
-        f"{os_instructions}\n"
-        f"----------------------------------\n"
-        f"{memory_context}\n"
-        f"// CURRENT PERSONALITY PROFILE //\n\n"
-        f"{personality_prompt}"
+    return (
+        f"// HOS API REFERENCE //\n{os_instructions}\n"
+        f"----------------------------------\n// HOS STRATEGIC GUIDE //\n{ai_user_guide}\n"
+        f"----------------------------------\n{memory_index}\n"
+        f"----------------------------------\n{active_jobs}\n"
+        f"----------------------------------\n// CURRENT PERSONALITY PROFILE //\n\n{personality_prompt}"
     )
-
-    return full_prompt

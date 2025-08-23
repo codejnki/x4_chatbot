@@ -2,3 +2,7 @@
 __pycache__/ollama_client.cpython-311.pyc
 __pycache__/os_interface.cpython-311.pyc
 __pycache__/personality_manager.cpython-311.pyc
+__pycache__/config.cpython-311.pyc
+__pycache__/scheduler.cpython-311.pyc
+memory/argon_prime.json
+memory/known_sectors.json

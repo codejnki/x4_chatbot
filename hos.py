@@ -1,77 +1,95 @@
 # hos.py - Heuristic Operating System
-# The central program that manages the AI personality, user interaction,
-# and communication with the Ollama service.
+# A robust, single-loop application orchestrator.
 
 import argparse
 import sys
+import threading
+import logging
+from queue import Queue, Empty
 
+from prompt_toolkit import PromptSession
+
+from config import *
 from personality_manager import construct_system_prompt
-from ollama_client import get_completion
-from os_interface import parse_and_execute
+from ollama_client import handle_conversation_turn
+from scheduler import Scheduler
 
 def main():
-    """
-    The main function to run the Heuristic Operating System.
-    """
-    parser = argparse.ArgumentParser(
-        description="Heuristic Operating System for X4 Foundations AI Chatbot."
-    )
-    parser.add_argument(
-        "-p", "--personality",
-        type=str,
-        required=True,
-        help="The name of the personality file to load (e.g., 'x4_navigator')."
-    )
+    parser = argparse.ArgumentParser(description="Heuristic Operating System.")
+    parser.add_argument("-p", "--personality", type=str, required=True, help="Initial personality.")
+    parser.add_argument("-v", "--verbose", action="store_true", help="Enable verbose debug logging.")
     args = parser.parse_args()
 
+    log_level = logging.DEBUG if args.verbose else logging.INFO
+    logging.basicConfig(level=log_level, format='%(asctime)s - HOS - %(levelname)s - %(message)s')
+    logger = logging.getLogger(__name__)
+
+    active_personality = args.personality
     try:
-        print(f"HOS: Booting with personality '{args.personality}'...")
-        system_prompt = construct_system_prompt(args.personality)
-        print("HOS: System prompt constructed successfully. System online.")
-        print("="*50)
-        print(f"HOS: Current time is Saturday, August 23, 2025 at 3:42 PM EDT.")
-        print("You can now chat with the AI. Type 'exit' or 'quit' to end the session.")
-        print("="*50)
+        system_prompt = construct_system_prompt(active_personality, logger)
     except FileNotFoundError:
         sys.exit(1)
+    
+    prompt_queue = Queue()
+    scheduler = Scheduler(prompt_queue, logger)
+    scheduler.start()
+    
+    # Create the prompt session for the main loop
+    session = PromptSession()
 
+    logger.info(f"Booted with personality '{active_personality}'. System online.")
+    print("="*50)
+    print("You can now chat. Type 'exit' or press Ctrl+D to end.")
+    print("="*50)
+    
     conversation_history = []
-
     try:
         while True:
-            user_input = input("You: ")
-
-            if user_input.lower() in ["exit", "quit"]:
-                print("HOS: Shutting down. Goodbye.")
-                break
-
-            ai_response_text = get_completion(
-                system_prompt,
-                conversation_history,
-                user_input
-            )
+            prompt = None
+            try:
+                # Check for a nudge from the scheduler with a short timeout
+                prompt = prompt_queue.get(block=True, timeout=0.1)
+            except Empty:
+                # If no nudge, prompt the user for input
+                try:
+                    user_input = session.prompt("You: ")
+                    if user_input.lower() in ["exit", "quit"]:
+                        logger.info("Shutdown command received.")
+                        break
+                    prompt = {"type": "user", "content": user_input}
+                except (KeyboardInterrupt, EOFError):
+                    logger.info("Shutdown initiated by user (Ctrl+C/D).")
+                    break
             
-            # The parse function now returns the clean text and a potential new prompt
-            clean_response, new_prompt = parse_and_execute(ai_response_text)
+            if not prompt:
+                continue
+
+            if prompt["type"] == "system_nudge":
+                logger.debug(f"Injecting system nudge: {prompt['content']}")
             
-            # If a new prompt was returned, a reload happened.
-            if new_prompt:
-                system_prompt = new_prompt
-                # Let the user know the swap was successful in the console
-                print("HOS: Personality reloaded successfully.")
+            system_prompt = construct_system_prompt(active_personality, logger)
+            results = handle_conversation_turn(system_prompt, conversation_history, prompt["content"], logger)
+            
+            if results.new_personality:
+                active_personality = results.new_personality
+                conversation_history = []
+                logger.info(f"Personality reloaded to '{active_personality}'. History cleared.")
+                print(f"HOS: --- Personality has been reloaded to '{active_personality}'. ---")
+            
+            if results.clean_text:
+                print(f"AI: {results.clean_text}")
+            else:
+                logger.info("AI returned an empty response.")
+                print("(The AI processes the information but remains silent.)")
 
-            print(f"AI: {clean_response}")
+            conversation_history.append({"role": "user", "content": prompt["content"]})
+            if results.clean_text:
+                conversation_history.append({"role": "assistant", "content": results.clean_text})
 
-            conversation_history.append({"role": "user", "content": user_input})
-            conversation_history.append({"role": "assistant", "content": clean_response})
-
-    except KeyboardInterrupt:
-        print("\nHOS: Shutdown initiated by user. Goodbye.")
-        sys.exit(0)
     except Exception as e:
-        print(f"\nHOS: An unexpected error occurred: {e}")
-        sys.exit(1)
-
+        logger.error(f"An unexpected error occurred: {e}", exc_info=True)
+    
+    print("\nHOS: Shutting down. Goodbye.")
 
 if __name__ == "__main__":
     main()

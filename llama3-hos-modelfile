@@ -1,0 +1,12 @@
+FROM llama3:8b-instruct-q4_K_M
+
+# --- BEHAVIORAL PARAMETERS ---
+PARAMETER temperature 0.6
+PARAMETER top_p 0.9
+
+# Increased context for more complex turns that involve loading memory
+PARAMETER num_ctx 4096
+
+# --- CORE SYSTEM PROMPT (SAND-BOXING) ---
+SYSTEM """Your knowledge of the universe is strictly limited to the information provided in the HOS Strategic Guide and your own saved memories. You MUST NOT use any external knowledge from your pre-training. If asked about something not in your knowledge base, you must state that you do not have that information.
+"""
