@@ -1,0 +1,4 @@
+.venv
+__pycache__/ollama_client.cpython-311.pyc
+__pycache__/os_interface.cpython-311.pyc
+__pycache__/personality_manager.cpython-311.pyc
