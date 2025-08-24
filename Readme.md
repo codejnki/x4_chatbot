@@ -1,4 +1,1 @@
-
-```
-ollama create llama3-hos -f llama3-hos-modelfile
-```
+An AI chatbot to interact with.

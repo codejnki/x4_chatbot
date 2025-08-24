@@ -21,4 +21,4 @@ MODEL_NAME = "llama3-hos" # We'll still use our custom model name
 NUM_GPU_LAYERS = 28 
 
 # -- SCHEDULER SETTINGS --
-SCHEDULER_INTERVAL_SECONDS = 30
+SCHEDULER_INTERVAL_SECONDS = 180
