@@ -15,7 +15,7 @@ from prompt_toolkit.patch_stdout import patch_stdout
 from config import *
 from personality_manager import construct_system_prompt
 from ollama_client import handle_conversation_turn
-from scheduler import NudgeTimer 
+from scheduler import NudgeTimer
 
 def user_input_thread(prompt_queue: Queue, session: PromptSession, stop_event: threading.Event):
     """A dedicated thread to handle blocking user input."""
@@ -44,12 +44,23 @@ def main():
     logger = logging.getLogger(__name__)
 
     session_start_time = datetime.now().strftime("%Y%m%d-%H%M%S")
-    session_log = []
-
     active_personality = args.personality
     
+    # --- REFACTOR: Open log file for real-time appending ---
+    log_file_handle = None
+    try:
+        log_filename = f"{active_personality}-{session_start_time}-output.log"
+        log_filepath = os.path.join(PERSONALITY_DIR, log_filename)
+        # Open in 'w' mode to create a new log for each session
+        log_file_handle = open(log_filepath, 'w', encoding='utf-8')
+        logger.info(f"Conversation log will be saved to '{log_filepath}'")
+    except IOError as e:
+        logger.error(f"Fatal: Could not open log file '{log_filepath}' for writing: {e}")
+        # If we can't open the log file, we should not proceed.
+        return
+
     prompt_queue = Queue()
-    nudge_timer = NudgeTimer(prompt_queue, logger) 
+    nudge_timer = NudgeTimer(prompt_queue, logger)
     
     session = PromptSession()
     stop_event = threading.Event()
@@ -64,24 +75,25 @@ def main():
     
     conversation_history = []
     try:
-        # Use patch_stdout to make sure printing from other threads is safe
         with patch_stdout():
             while True:
-                prompt = prompt_queue.get() 
+                prompt = prompt_queue.get()
 
                 if prompt.get("type") == "shutdown":
                     break
 
                 if prompt["type"] == "user":
                     timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-                    session_log.append(f"[{timestamp}] You: {prompt['content']}")
+                    # --- REFACTOR: Write user input directly to file ---
+                    log_file_handle.write(f"[{timestamp}] You: {prompt['content']}\n")
                     nudge_timer.reset()
 
                 history_for_turn = conversation_history
                 if prompt["type"] == "system_nudge":
                     timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
                     logger.debug(f"Injecting system nudge with cleared history: {prompt['content']}")
-                    session_log.append(f"[{timestamp}] HOS: [System Nudge]")
+                    # --- REFACTOR: Write system nudge directly to file ---
+                    log_file_handle.write(f"[{timestamp}] HOS: [System Nudge]\n")
                     history_for_turn = []
 
                 system_prompt = construct_system_prompt(active_personality, logger)
@@ -91,16 +103,13 @@ def main():
                     active_personality = results.new_personality
                     conversation_history = []
                     logger.info(f"Personality reloaded to '{active_personality}'. History cleared.")
-                    # --- THIS IS THE KEY CHANGE ---
-                    # Use a standard print statement inside the patch_stdout context
                     print(f"HOS: --- Personality has been reloaded to '{active_personality}'. ---")
                 
                 if results.clean_text:
-                    # --- THIS IS THE KEY CHANGE ---
-                    # Use a standard print statement inside the patch_stdout context
                     print(f"AI: {results.clean_text}")
                     timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-                    session_log.append(f"[{timestamp}] AI: {results.clean_text}")
+                    # --- REFACTOR: Write AI response directly to file ---
+                    log_file_handle.write(f"[{timestamp}] AI: {results.clean_text}\n")
                 
                 conversation_history.append({"role": "user", "content": prompt["content"]})
                 if results.clean_text:
@@ -110,17 +119,12 @@ def main():
         logger.error(f"An unexpected error occurred in the main loop: {e}", exc_info=True)
     finally:
         stop_event.set()
-        nudge_timer.stop() 
+        nudge_timer.stop()
         
-        if session_log:
-            log_filename = f"{active_personality}-{session_start_time}-output.log"
-            log_filepath = os.path.join(PERSONALITY_DIR, log_filename)
-            try:
-                with open(log_filepath, 'w', encoding='utf-8') as f:
-                    f.write("\n".join(session_log))
-                logger.info(f"Conversation log saved to '{log_filepath}'")
-            except IOError as e:
-                logger.error(f"Failed to write session log to file: {e}")
+        # --- REFACTOR: Close the log file handle ---
+        if log_file_handle:
+            log_file_handle.close()
+            logger.info("Conversation log file closed.")
 
     logger.info("HOS Shutting down. Goodbye.")
     print("\nHOS: Shutting down. Goodbye.")
