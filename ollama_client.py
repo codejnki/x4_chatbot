@@ -5,18 +5,19 @@ import requests
 import json
 import os
 from logging import Logger
-from config import OLLAMA_URL, MODEL_NAME, MEMORY_DIR, NUM_GPU_LAYERS
+from config import OLLAMA_URL, MODEL_NAME, MEMORY_DIR, NUM_GPU_LAYERS, OLLAMA_KEEP_ALIVE
 from os_interface import parse_and_execute
 
 def get_completion(messages: list, logger: Logger) -> str:
     """Sends a raw request to the Ollama API."""
     headers = {'Content-Type': 'application/json'}
     
-    # Add the options dictionary to control hardware usage per request
+    # Add the options dictionary to control hardware usage and keep_alive
     payload = {
         "model": MODEL_NAME,
         "messages": messages,
         "stream": False,
+        "keep_alive": OLLAMA_KEEP_ALIVE, 
         "options": {
             "num_gpu": NUM_GPU_LAYERS
         }
@@ -25,8 +26,6 @@ def get_completion(messages: list, logger: Logger) -> str:
     try:
         response = requests.post(OLLAMA_URL, headers=headers, data=json.dumps(payload))
         response.raise_for_status()
-        # The parameter name is num_gpu in the API, not num_gpu_layers. Corrected here.
-        # Ollama documentation can be inconsistent on this naming. `num_gpu` is the correct API key.
         return response.json()['message']['content']
     except requests.exceptions.ConnectionError:
         logger.error("Connection Error: Could not connect to Ollama.")
@@ -45,6 +44,8 @@ def handle_conversation_turn(system_prompt: str, history: list, user_input: str,
     ai_response_text = get_completion(messages, logger)
     command_results = parse_and_execute(ai_response_text, logger)
 
+    # The logic for the second pass (loading files) remains the same,
+    # as it's not relevant to the keep_alive change.
     if command_results.files_to_load:
         logger.info(f"AI requested files: {command_results.files_to_load}. Loading content...")
         loaded_content = ""

@@ -3,7 +3,6 @@
 
 import argparse
 import sys
-import threading
 import logging
 from queue import Queue, Empty
 
@@ -12,7 +11,7 @@ from prompt_toolkit import PromptSession
 from config import *
 from personality_manager import construct_system_prompt
 from ollama_client import handle_conversation_turn
-from scheduler import Scheduler
+from scheduler import NudgeTimer # Updated import
 
 def main():
     parser = argparse.ArgumentParser(description="Heuristic Operating System.")
@@ -25,16 +24,10 @@ def main():
     logger = logging.getLogger(__name__)
 
     active_personality = args.personality
-    try:
-        system_prompt = construct_system_prompt(active_personality, logger)
-    except FileNotFoundError:
-        sys.exit(1)
     
     prompt_queue = Queue()
-    scheduler = Scheduler(prompt_queue, logger)
-    scheduler.start()
+    nudge_timer = NudgeTimer(prompt_queue, logger) # Use the new NudgeTimer
     
-    # Create the prompt session for the main loop
     session = PromptSession()
 
     logger.info(f"Booted with personality '{active_personality}'. System online.")
@@ -56,6 +49,11 @@ def main():
                     if user_input.lower() in ["exit", "quit"]:
                         logger.info("Shutdown command received.")
                         break
+                    
+                    # --- THIS IS THE KEY CHANGE ---
+                    # Any user interaction resets the dead air timer.
+                    nudge_timer.reset()
+                    
                     prompt = {"type": "user", "content": user_input}
                 except (KeyboardInterrupt, EOFError):
                     logger.info("Shutdown initiated by user (Ctrl+C/D).")
@@ -88,6 +86,8 @@ def main():
 
     except Exception as e:
         logger.error(f"An unexpected error occurred: {e}", exc_info=True)
+    finally:
+        nudge_timer.stop() # Cleanly stop the timer thread on exit
     
     print("\nHOS: Shutting down. Goodbye.")
 

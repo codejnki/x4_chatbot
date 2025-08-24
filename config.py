@@ -11,6 +11,7 @@ SCHEDULER_JOBS_FILE = "scheduled_jobs.json"
 
 # -- OLLAMA SETTINGS --
 OLLAMA_URL = "http://localhost:11434/api/chat"
+OLLAMA_KEEP_ALIVE = "5m"
 MODEL_NAME = "llama3-hos" # We'll still use our custom model name
 
 # -- HARDWARE SETTINGS (New) --
