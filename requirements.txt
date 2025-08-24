@@ -1,3 +1,4 @@
+# Existing
 certifi==2025.8.3
 charset-normalizer==3.4.3
 idna==3.10
@@ -5,3 +6,8 @@ prompt_toolkit==3.0.51
 requests==2.32.5
 urllib3==2.5.0
 wcwidth==0.2.13
+
+# New for STT/TTS
+SpeechRecognition==3.10.4
+PyAudio==0.2.14
+pyttsx3==2.90
