@@ -24,7 +24,7 @@ class NudgeTimer:
                             "It is your turn to speak. Ask a short, in-character "
                             "question to re-engage the host.")
             }
-            self._logger.info("Dead air timer expired. Sending nudge.")
+            self._logger.debug("Dead air timer expired. Sending nudge.")
             self._prompt_queue.put(nudge_prompt)
             # After sending a nudge, we stop this timer thread.
             # A new one will be started on the next user interaction.
