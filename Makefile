@@ -1,28 +1,33 @@
-# Makefile for building and managing the Ollama model
+# Makefile
 
-# --- Variables ---
-# Use these variables to easily change the model name and file path.
-MODEL_NAME = llama3-hos
-MODEL_FILE = .\llama3-hos-modelfile
+# The name of the final, combined Modelfile
+OUTPUT_MODELFILE = llama3-combined-modelfile
 
-# --- Targets ---
+# The base Modelfile that includes everything but the SYSTEM prompt
+BASE_MODELFILE = llama3-base-modelfile
 
-# Phony targets are not actual files. Declaring them prevents conflicts
-# if a file with the same name as the target exists.
-.PHONY: model clean all
+# The file containing the SYSTEM prompt content
+TEMPLATE_FILE = llama3-system-template
+MODEL_NAME = llama-hos
 
-# Default target that runs when you just type 'make'
-all: model
+# The default target for 'make'
+all: $(OUTPUT_MODELFILE) model
 
-# The main target to build the model.
-# It depends on the 'clean' target, so 'clean' will always run first.
-model: clean
-	@echo "--- Creating new model: $(MODEL_NAME) from $(MODEL_FILE) ---"
-	ollama create $(MODEL_NAME) -f $(MODEL_FILE)
+model:
+	@echo "--- Creating new model: $(MODEL_NAME) from $(OUTPUT_MODELFILE) ---"
+	ollama create $(MODEL_NAME) -f $(OUTPUT_MODELFILE)
 	@echo "--- Model build complete ---"
 
-# The target to clean up the old model.
-# The '-' prefix tells make to ignore errors.
+# Rule to create the final Modelfile
+$(OUTPUT_MODELFILE): $(BASE_MODELFILE) $(TEMPLATE_FILE)
+	@echo "Combining $(BASE_MODELFILE) and $(TEMPLATE_FILE) into $(OUTPUT_MODELFILE)..."
+	cat $(BASE_MODELFILE) $(TEMPLATE_FILE) > $(OUTPUT_MODELFILE)
+	@echo "Done! The new Modelfile is ready."
+
+# A phony target to clean up the generated file
+.PHONY: clean
 clean:
-	@echo "--- Removing old model if it exists: $(MODEL_NAME) ---"
+	@echo "Removing generated files..."
+	rm -f $(OUTPUT_MODELFILE)
 	-ollama rm $(MODEL_NAME) 
+	@echo "Clean complete."
